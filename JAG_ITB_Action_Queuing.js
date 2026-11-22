@@ -77,8 +77,10 @@
             action.setAttack();
         } else if (data.isGuard) {
             action.setGuard();
+        } else if (data.isItem) {
+            action.setItem(data.id);
         } else {
-            action.setSkill(data.skillId);
+            action.setSkill(data.id);
         }
         action.setTarget(data.targetIndex);
         return action;
@@ -138,10 +140,11 @@
             return null;
         }
         return {
-            skillId: this.item().id,
+            id: item.id,
             targetIndex: this._targetIndex,
             targetType: this.isForOpponent() ? "enemy" : "ally",
             initiative: this.item().initiative || 0,
+            isItem: this.isItem(),
             isAttack: this.isAttack(),
             isGuard: this.isGuard()
         };
@@ -330,8 +333,10 @@
                 iconIndex = $dataSkills[this._battler.attackSkillId()].iconIndex;
             } else if (data.isGuard) {
                 iconIndex = $dataSkills[this._battler.guardSkillId()].iconIndex;
-            } else if ($dataSkills[data.skillId]) {
-                iconIndex = $dataSkills[data.skillId].iconIndex;
+            } else if (data.isItem && $dataItems[data.id]) {
+                iconIndex = $dataItems[data.id].iconIndex;
+            } else if ($dataSkills[data.id]) {
+                iconIndex = $dataSkills[data.id].iconIndex;
             }
             if (!iconIndex) continue;
             var y = this.actionY(i) + this.iconHeight();

@@ -522,14 +522,17 @@
 
     BattleManager.ITB_UI.actionObject = function(actionData) {
         if (!actionData) return null;
-        // UI action data
-        if (actionData.type) {
-            if (actionData.type === "skill") return $dataSkills[actionData.id];
-            if (actionData.type === "item") return $dataItems[actionData.id];
-            return null;
+        var actionId = actionData.id;
+        if (actionId) {
+            // UI action data
+            if (actionData.type) {
+                if (actionData.type === "skill") return $dataSkills[actionId];
+                if (actionData.type === "item") return $dataItems[actionId];
+                return null;
+            }
+            // Queued action data
+            return actionData.isItem ? $dataItems[actionId] : $dataSkills[actionId];
         }
-        // Queued action data (currently skills only)
-        if (actionData.skillId) return $dataSkills[actionData.skillId];
         return null;
     };
 
@@ -615,12 +618,16 @@
         //console.log("State:", state);
         if (!state) return;
         this._connectorValidationState = JsonEx.makeDeepCopy(state);
-        var skills = actor.skills();
-        for (var i = 0; i < skills.length; i++) {
-            var item = skills[i];
+        var actions = this._actionMode === "items" ? $gameParty.items() : actor.skills();
+        for (var i = 0; i < actions.length; i++) {
+            var item = actions[i];
             if (!item) continue;
             var action = new Game_Action(actor);
-            action.setSkill(item.id);
+            if (this._actionMode === "items") {
+                action.setItem(item.id);
+            } else {
+                action.setSkill(item.id);
+            }
             this._connectorValidation[item.id] = action.connectorValidation(state, actor);
         }
     };
@@ -6010,26 +6017,28 @@
         ITB_Command_WS_processCancel.call(this);
         // Only handle cancellation that returns to target preselection.
         var scene = SceneManager._scene;
-        if (
-            !scene || 
-            !scene._previewWindow ||
-            !scene._actorWindow ||
-            this === scene._skillWindow ||
-            this === scene._itemWindow
-        ) {
-            return;
-        }
-        var actor = BattleManager.actor();
-        // The connector plugin returns to target preselection when
-        // there is no queued action available to undo.
-        if (
-            !actor ||
-            !actor._connectorPreviewTarget ||
-            !actor._canUndoQueuedAction
-        ) {
-            scene.updatePreviewWindow(null, null);
-            var commandWindow = scene._actorCommandWindow;
-            if (commandWindow) commandWindow.clearActionSelection();
+        if (scene instanceof Scene_Battle) {
+            if (
+                !scene || 
+                !scene._previewWindow ||
+                !scene._actorWindow ||
+                this === scene._skillWindow ||
+                this === scene._itemWindow
+            ) {
+                return;
+            }
+            var actor = BattleManager.actor();
+            // The connector plugin returns to target preselection when
+            // there is no queued action available to undo.
+            if (
+                !actor ||
+                !actor._connectorPreviewTarget ||
+                !actor._canUndoQueuedAction
+            ) {
+                scene.updatePreviewWindow(null, null);
+                var commandWindow = scene._actorCommandWindow;
+                if (commandWindow) commandWindow.clearActionSelection();
+            }
         }
     };
 

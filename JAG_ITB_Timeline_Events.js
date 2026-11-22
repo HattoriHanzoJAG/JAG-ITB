@@ -21,6 +21,7 @@
         if (!TE_DM_isDatabaseLoaded.call(this)) return false;
         if (!this._eventsLoaded) {
             this.processITBSelfStateNotetags($dataSkills);
+            this.processITBSelfStateNotetags($dataItems);
             this._eventsLoaded = true;
         }
         return true;
@@ -54,7 +55,7 @@
     //--------------------------------------------------------------------------
     // Track global initiative progression
     //--------------------------------------------------------------------------
-
+ 
     BattleManager.currentInitiative = function() {
         var battlers = this.allBattleMembers().filter(function(b) {
             return b && b.isAlive();
@@ -89,9 +90,10 @@
         if (!action) return;
         const item = action.item();
         if (!item || !item.selfState) return;
-        var skillId = item.id;
+        var actionId = item.id;
+        var isItem = action.isItem();
         this._ITBEvents = this._ITBEvents.filter(function(event) {
-            return event.skillId === skillId;
+            return event.id === actionId && event.isItem === isItem;
         });
         if (!item.selfState.offset || item.selfState.offset <= 0) {
             if (DEBUG_EVENTS) console.log("Add state:", item.selfState.stateId);
@@ -105,7 +107,8 @@
             this._ITBEvents.push({
                 type: "selfState",
                 battler: this,
-                skillId: item.id,
+                id: item.id,
+                isItem: isItem,
                 stateId: item.selfState.stateId,
                 triggerInitiative: initiative + item.selfState.offset
             });
@@ -156,40 +159,16 @@
         });
     };
 
-    /* BattleManager.updateITBEvents = function() {
-        this.allBattleMembers().forEach(function(battler) {
-            if (battler) battler.updateITBEvents();
-        });
-    };
-    
-    TE_BM_getChargedCTBBattler = BattleManager.getChargedCTBBattler;
-    BattleManager.getChargedCTBBattler = function() {
-        this.updateITBEvents();
-        return TE_BM_getChargedCTBBattler.call(this);
-    }; */
-
     //--------------------------------------------------------------------------
     // Cancel the effect
     //--------------------------------------------------------------------------
 
-    /* Game_Battler.prototype.cancelActionSelfState = function(action) {
-        if (!action) return;
-        this.removeITBEventsForAction(action);
-        if (action._ctbSelfState) action._ctbSelfState = null;
-    }; */
-
-    /* Game_Battler.prototype.removeITBEventsForAction = function(action) {
-        if (!action || !this._ITBEvents) return;
-        this._ITBEvents = this._ITBEvents.filter(function(event) {
-            return event.action !== action
-        });
-    }; */
-
     Game_Battler.prototype.validateITBEvents = function() {
         var action = this.currentAction();
-        var skillId = action && action.item() ? action.item().id : 0;
+        var actionId = action && action.item() ? action.item().id : 0;
+        var isItem = action && action.item() ? action.isItem() : false;
         this._ITBEvents = this._ITBEvents.filter(function(event) {
-            return event.skillId === skillId;
+            return event.id === actionId && event.isItem === isItem;
         });
     };
 

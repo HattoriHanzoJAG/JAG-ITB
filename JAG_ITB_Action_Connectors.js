@@ -44,8 +44,10 @@
         if (!this._connectorsLoaded) {
             this.processBattlerConnectorNotetags($dataEnemies);
             this.processBattlerConnectorNotetags($dataActors);
-            this.processSkillConnectorNotetags($dataSkills);
+            this.processActionConnectorNotetags($dataSkills);
+            this.processActionConnectorNotetags($dataItems);
             this.processConnectorEffectsNotetags($dataSkills);
+            this.processConnectorEffectsNotetags($dataItems);
             this.processConnectorRulesNotetags($dataActors);
             this.processConnectorRulesNotetags($dataEnemies);
             this._connectorsLoaded = true;
@@ -93,7 +95,7 @@
         }
     };
 
-    DataManager.processSkillConnectorNotetags = function(group) {
+    DataManager.processActionConnectorNotetags = function(group) {
         var inputRegex = /<Input\s+(\w+)(?:\s+(.+))?>/i;
         var outputRegex = /<Output[ ](\w+):[ ](.+)>/i;
         for (var n = 1; n < group.length; n++) {
@@ -367,11 +369,11 @@
     //=============================================================================
     /*
     * strict:
-    *   Connector must be explicitly referenced by the skill.
+    *   Connector must be explicitly referenced by the action.
     *
     * lax:
     *   Connector may exist on the target but does not need
-    *   to be referenced by the skill.
+    *   to be referenced by the action.
     *
     * Example:
     *
@@ -679,9 +681,9 @@
 
     // Per connector validation
     Game_Action.prototype.connectorValidation = function(state, actor) {
-        var skill = this.item();
-        if (!skill || !state) return {};
-        var inputs = skill.inputConnectors || {};
+        var actionItem = this.item();
+        if (!actionItem || !state) return {};
+        var inputs = actionItem.inputConnectors || {};
         var rules = state._connectorRules || {};
         var result = {};
         var ruleKeys = Object.keys(rules);
@@ -1060,28 +1062,30 @@
             );
         }
         var scene = SceneManager._scene;
-        // Let skill and item windows use their normal cancel handlers.
-        if (this === scene._skillWindow || this === scene._itemWindow) {
-            Connector_WS_processCancel.call(this);
-            return;
-        }
-        var actor = BattleManager.actor();
-        if (!actor || !actor._connectorPreviewTarget) {
-            SoundManager.playCancel();
-            scene._actorWindow.deselect();
-            scene.prepareEnemyPreselection();
-            return;
-        }
-        if (!actor._canUndoQueuedAction) {
-            if (!actor.queueLength() || actor.queueLength() === 0) {
-                SoundManager.playCancel();
-                this.updateInputData();
-                this.deactivate();
-                $gameTroop.members().forEach(function(enemy) {enemy.deselect()});
-                BattleManager.resetTargetPreselection(actor);
-                scene.returnToTargetPreselection();
+        if (scene instanceof Scene_Battle) {
+            // Let skill and item windows use their normal cancel handlers.
+            if (this === scene._skillWindow || this === scene._itemWindow) {
+                Connector_WS_processCancel.call(this);
+                return;
             }
-            return;
+            var actor = BattleManager.actor();
+            if (!actor || !actor._connectorPreviewTarget) {
+                SoundManager.playCancel();
+                scene._actorWindow.deselect();
+                scene.prepareEnemyPreselection();
+                return;
+            }
+            if (!actor._canUndoQueuedAction) {
+                if (!actor.queueLength() || actor.queueLength() === 0) {
+                    SoundManager.playCancel();
+                    this.updateInputData();
+                    this.deactivate();
+                    $gameTroop.members().forEach(function(enemy) {enemy.deselect()});
+                    BattleManager.resetTargetPreselection(actor);
+                    scene.returnToTargetPreselection();
+                }
+                return;
+            }    
         }
         Connector_WS_processCancel.call(this);
     };
@@ -1328,25 +1332,33 @@
         return Connector_WH_specialSelectionText.call(this, action);
     };
 
-    var Connector_WSL_isEnabled = Window_SkillList.prototype.isEnabled;
-    Window_SkillList.prototype.isEnabled = function(item) {
-        if (DEBUG_CONNECTORS) console.log("IS ENABLED");
-        if (!item) return false;
-        if (!Connector_WSL_isEnabled.call(this, item)) return false;
-        var actor = this._actor;
-        if (!actor || !actor.canUse(item)) return false;
+    function isConnectorActionValid(window, item, isItem) {
+        var actor = window._actor;
+        if (!actor) return false;
         var action = new Game_Action(actor);
-        action.setSkill(item.id);
+        if (isItem) {
+            action.setItem(item.id);
+        } else {
+            action.setSkill(item.id);
+        }
         if (DEBUG_CONNECTORS) console.log("Action:", action);
         var correctScope = BattleManager.isConnectorActionScopeCompatible(
-                actor,
-                action,
-                actor._connectorPreviewTarget
+            actor,
+            action,
+            actor._connectorPreviewTarget
         );
         if (actor._connectorPreviewTarget && !correctScope) return false;
         var state = BattleManager.connectorValidationState(actor);
         if (!state) return true;
         return action.canConnectToState(state, actor);
+    }
+
+    var Connector_WSL_isEnabled = Window_SkillList.prototype.isEnabled;
+    Window_SkillList.prototype.isEnabled = function(item) {
+        if (DEBUG_CONNECTORS) console.log("IS ENABLED");
+        if (!item) return false;
+        if (!Connector_WSL_isEnabled.call(this, item)) return false;
+        return isConnectorActionValid(this, item, false);
     };
 
     var Connector_WSL_includes = Window_SkillList.prototype.includes;
@@ -1354,20 +1366,21 @@
         if (DEBUG_CONNECTORS) console.log("INCLUDES");
         if (!item) return false;
         if (!Connector_WSL_includes.call(this, item)) return false;
-        var actor = this._actor;
-        if (!actor) return false;
-        var action = new Game_Action(actor);
-        action.setSkill(item.id);
-        if (DEBUG_CONNECTORS) console.log("Action:", action);
-        var correctScope = BattleManager.isConnectorActionScopeCompatible(
-                actor,
-                action,
-                actor._connectorPreviewTarget
-        );
-        if (actor._connectorPreviewTarget && !correctScope) return false;
-        var state = BattleManager.connectorValidationState(actor);
-        if (!state) return true;
-        return action.canConnectToState(state, actor);
+        return isConnectorActionValid(this, item, false);
+    };
+
+    var Connector_WIL_isEnabled = Window_ItemList.prototype.isEnabled;
+    Window_ItemList.prototype.isEnabled = function(item) {
+        if (!item) return false;
+        if (!Connector_WIL_isEnabled.call(this, item)) return false;
+        return isConnectorActionValid(this, item, true);
+    };
+
+    var Connector_WIL_includes = Window_ItemList.prototype.includes;
+    Window_ItemList.prototype.includes = function(item) {
+        if (!item) return false;
+        if (!Connector_WIL_includes.call(this, item)) return false;
+        return isConnectorActionValid(this, item, true);
     };
 
 })();
