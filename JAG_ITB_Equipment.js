@@ -66,15 +66,15 @@
     var parameters = PluginManager.parameters("JAG_ITB_Equipment");
     var HAND_ITEM_WEAPON_ID = Number(parameters["Hand Item Weapon ID"] || 1);
     var ITB_EquipmentSlotLayout = [
-        { slotId: 5, label: "Head" },
-        { slotId: 6, label: "Body" },
-        { slotId: 8, label: "Acc" },
-        { slotId: 2, label: "Arm 1" },
-        { slotId: 7, label: "Belt" },
-        { slotId: 3, label: "Arm 2" },
-        { slotId: 0, label: "Hand 1" },
-        { slotId: 4, label: "Legs" },
-        { slotId: 1, label: "Hand 2" }
+        { slotId: 7, col: 0, row: 0 }, // Belt
+        { slotId: 5, col: 1, row: 0 }, // Head
+        { slotId: 8, col: 2, row: 0 }, // Accessory
+        { slotId: 2, col: 0, row: 1 }, // Arm 1
+        { slotId: 6, col: 1, row: 1 }, // Body
+        { slotId: 3, col: 2, row: 1 }, // Arm 2
+        { slotId: 0, col: 0, row: 2 }, // Hand 1
+        { slotId: 4, col: 1, row: 2 }, // Legs
+        { slotId: 1, col: 2, row: 2 }  // Hand 2
     ];
 
     var DEBUG_EQUIPMENT = false;
@@ -652,7 +652,7 @@
     };
 
     Window_ActorCommand.prototype.actionRowStartX = function() {
-        return this.equipmentSlotPanelStartX() + this.uiSpacing() * 3 + 12;
+        return this.equipmentSlotPanelStartX() + 108;
     };
 
     //----------------------------------------------------------------------
@@ -660,15 +660,15 @@
     //----------------------------------------------------------------------
 
     Window_ActorCommand.prototype.refreshITBEquipmentSlots = function() {
-        if (!this._itbEquipmentSlotSprites) this._itbEquipmentSlotSprites = [];
-        // Remove the previous display without affecting action sprites.
-        this._itbEquipmentSlotSprites.forEach(function(sprite) {
-            if (sprite && sprite.parent) sprite.parent.removeChild(sprite);
-        });
+        if (this._itbEquipmentSlotSprites) {
+            this._itbEquipmentSlotSprites.forEach(function(sprite) {
+                if (sprite && sprite.parent) sprite.parent.removeChild(sprite);
+            });
+        }
         this._itbEquipmentSlotSprites = [];
         var actor = this._actor || BattleManager.actor();
         if (!actor) return;
-        console.log("Equipment UI actor:", actor.name());
+        /* console.log("Equipment UI actor:", actor.name());
         actor.equipSlotList().forEach(function(slot, index) {
             console.log(
                 "Equipment slot",
@@ -682,9 +682,27 @@
         console.log("Actor database starting equips:",
             $dataActors[actor.actorId()].equips);
         console.log("HIME equipped objects:", actor.equips());
-        console.log("Party owns Practice Sword:",
-            $gameParty.numItems($dataWeapons[2]));
-        var slots = actor.equipSlotList();
+        */
+        var startX = this.equipmentSlotPanelStartX();
+        var startY = this.uiStartY() - 1;
+        // Equipment panel background
+        var panel = new Sprite(ImageManager.loadSystem("EquipSlotPanel-96"));
+        panel.x = startX;
+        panel.y = startY;
+        panel.opacity = 205;
+        this.addChild(panel);
+        this._itbEquipmentSlotSprites.push(panel);
+        // Equipped item icons
+        ITB_EquipmentSlotLayout.forEach(function(entry) {
+            var item = actor.itbEquipmentInSlot(entry.slotId);
+            if (!item) return;
+            var icon = this.createIconSprite(item.iconIndex);
+            icon.x = startX + entry.col * 32 + 1;
+            icon.y = startY + entry.row * 32 + 1;
+            this.addChild(icon);
+            this._itbEquipmentSlotSprites.push(icon);
+        }, this);
+        /* var slots = actor.equipSlotList();
         if (!slots) return;
         var startX = this.equipmentSlotPanelStartX();
         var spacing = this.uiSpacing();
@@ -718,7 +736,7 @@
             }
             this.addChild(tile);
             this._itbEquipmentSlotSprites.push(tile);
-        }, this);
+        }, this); */
     };
 
     //----------------------------------------------------------------------
