@@ -144,23 +144,49 @@
 
     BattleManager.ITB_UI.getItemRows = function(actor) {
         var actions = [];
-        $gameParty.items().forEach(function(item) {
+        var selectedSlotId = this._selectedEquipmentSlotId;
+        var slot = actor.equipSlotList()[selectedSlotId];
+        var adapter = handItemAdapter();
+        $gameParty.allItems().forEach(function(item) {
+            var data = itemDatabaseData(item);
+            if (!data || isHandItemAdapter(item)) return;
+            // Filter by the selected equipment slot.
+            if (slot) {
+                if (data.kind === "item") {
+                    // Items are represented by the Hand Item adapter.
+                    if (!adapter || !slot.canEquip(adapter)) return;
+                    if (!actor.canEquip(adapter)) return;
+                } else {
+                    // Weapons and armors are equipped directly.
+                    if (!slot.canEquip(item)) return;
+                    if (!actor.canEquip(item)) return;
+                }
+            }
+            var isItem = data.kind === "item";
             actions.push({
                 id: item.id,
                 type: "item",
                 name: item.name,
                 iconIndex: item.iconIndex,
                 discipline: "equipment",
-                enabled: actor.canUse(item),
-                selectable: BattleManager.ITB_UI.isActionUsable(actor, item),
+                enabled: isItem ? actor.canUse(item) : false,
+                selectable: isItem 
+                    ? BattleManager.ITB_UI.isActionUsable(actor, item)
+                    : false
             });
         });
-        // Default equipment row.
-        // Used until an equipment slot has been selected.
+        //console.log("Adapter weapon type:", adapter.wtypeId);
+        //console.log("Actor permits adapter weapon type:",
+        //    actor.isEquipWtypeOk(adapter.wtypeId));
+        //console.log("Actor can equip adapter:", actor.canEquip(adapter));
+        var selectedSlot = ITB_EquipmentSlotLayout.find(function(entry) {
+            return entry.slotId === selectedSlotId;
+        });
+        var frame = selectedSlot ? selectedSlot.row * 3 + selectedSlot.col : 6;
         return [{
             discipline: "equipment",
             image: null,
-            imageFrame: 6,
+            imageFrame: frame,
             actions: actions
         }];
     };
@@ -335,6 +361,13 @@
     
     Game_Actor.prototype.itbIsHandItemAdapter = function(item) {
         return isHandItemAdapter(item);
+    };
+
+    // Hand Item adapter is exempt from weapon-type restrictions.
+    var Equipment_GA_canEquip = Game_Actor.prototype.canEquip;
+    Game_Actor.prototype.canEquip = function(item) {
+        if (isHandItemAdapter(item)) return true;
+        return Equipment_GA_canEquip.call(this, item);
     };
 
     Game_Actor.prototype.itbEquipmentItemData = function(slotId) {
