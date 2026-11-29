@@ -69,12 +69,12 @@
         { slotId: 7, col: 0, row: 0 }, // Belt
         { slotId: 5, col: 1, row: 0 }, // Head
         { slotId: 8, col: 2, row: 0 }, // Accessory
-        { slotId: 2, col: 0, row: 1 }, // Arm 1
+        { slotId: 3, col: 0, row: 1 }, // Arm 1
         { slotId: 6, col: 1, row: 1 }, // Body
-        { slotId: 3, col: 2, row: 1 }, // Arm 2
-        { slotId: 0, col: 0, row: 2 }, // Hand 1
+        { slotId: 2, col: 2, row: 1 }, // Arm 2
+        { slotId: 1, col: 0, row: 2 }, // Hand 1
         { slotId: 4, col: 1, row: 2 }, // Legs
-        { slotId: 1, col: 2, row: 2 }  // Hand 2
+        { slotId: 0, col: 2, row: 2 }  // Hand 2
     ];
 
     var DEBUG_EQUIPMENT = false;
@@ -133,6 +133,45 @@
         }
         return 0;
     }
+
+    //==========================================================================
+    // BattleManager.ITB_UI
+    //==========================================================================
+
+    //--------------------------------------------------------------------------
+    // Equipment row
+    //--------------------------------------------------------------------------
+
+    BattleManager.ITB_UI.getItemRows = function(actor) {
+        var actions = [];
+        $gameParty.items().forEach(function(item) {
+            actions.push({
+                id: item.id,
+                type: "item",
+                name: item.name,
+                iconIndex: item.iconIndex,
+                discipline: "equipment",
+                enabled: actor.canUse(item),
+                selectable: BattleManager.ITB_UI.isActionUsable(actor, item),
+            });
+        });
+        // Default equipment row.
+        // Used until an equipment slot has been selected.
+        return [{
+            discipline: "equipment",
+            image: null,
+            imageFrame: 6,
+            actions: actions
+        }];
+    };
+
+    //--------------------------------------------------------------------------
+    // Equipment slot selection
+    //--------------------------------------------------------------------------
+
+    BattleManager.ITB_UI.setSelectedEquipmentSlot = function(slotId) {
+        this._selectedEquipmentSlotId = slotId;
+    };
 
     //==========================================================================
     // DataManager
@@ -652,6 +691,9 @@
     };
 
     Window_ActorCommand.prototype.actionRowStartX = function() {
+        if (BattleManager.ITB_UI._actionMode === "items") {
+            return this.equipmentSlotPanelStartX();
+        }
         return this.equipmentSlotPanelStartX() + 108;
     };
 
@@ -660,6 +702,7 @@
     //----------------------------------------------------------------------
 
     Window_ActorCommand.prototype.refreshITBEquipmentSlots = function() {
+        this.clearITBEquipmentSlots();
         if (this._itbEquipmentSlotSprites) {
             this._itbEquipmentSlotSprites.forEach(function(sprite) {
                 if (sprite && sprite.parent) sprite.parent.removeChild(sprite);
@@ -694,11 +737,21 @@
         this._itbEquipmentSlotSprites.push(panel);
         // Equipped item icons
         ITB_EquipmentSlotLayout.forEach(function(entry) {
+            var hitbox = new Sprite(new Bitmap(32, 32));
+            hitbox.x = startX + entry.col * 32;
+            hitbox.y = startY + entry.row * 32;
+            hitbox._uiData = {
+                region: "equipmentSlots",
+                slotId: entry.slotId
+            };
+            this.addChild(hitbox);
+            this._actionSprites.push(hitbox);
+            this._itbEquipmentSlotSprites.push(hitbox);
             var item = actor.itbEquipmentInSlot(entry.slotId);
             if (!item) return;
             var icon = this.createIconSprite(item.iconIndex);
-            icon.x = startX + entry.col * 32 + 1;
-            icon.y = startY + entry.row * 32 + 1;
+            icon.x = hitbox.x + 1;
+            icon.y = hitbox.y + 1;
             this.addChild(icon);
             this._itbEquipmentSlotSprites.push(icon);
         }, this);
@@ -746,7 +799,163 @@
     var ITB_Equipment_WAC_refreshITBActionPanel = Window_ActorCommand.prototype.refreshITBActionPanel;
     Window_ActorCommand.prototype.refreshITBActionPanel = function() {
         ITB_Equipment_WAC_refreshITBActionPanel.call(this);
+        if (BattleManager.ITB_UI._actionMode === "items") {
+            this.clearITBEquipmentSlots();
+            return;
+        }
         this.refreshITBEquipmentSlots();
+    };
+
+    //--------------------------------------------------------------------------
+    // Hide equipment panel in item menu
+    //--------------------------------------------------------------------------
+
+    Window_ActorCommand.prototype.clearITBEquipmentSlots = function() {
+        if (!this._itbEquipmentSlotSprites) return;
+        this._itbEquipmentSlotSprites.forEach(function(sprite) {
+            this.removeChild(sprite);
+        }, this);
+        this._itbEquipmentSlotSprites = [];
+    };
+
+    //--------------------------------------------------------------------------
+    // Draw equipment rows
+    //--------------------------------------------------------------------------
+
+    Window_ActorCommand.prototype.drawDisciplineRows = function(rows) {
+        if (!rows) return;
+        var startX = this.actionRowStartX();
+        var first = this._scrollRow;
+        var last = Math.min(first + this.visibleRows(), rows.length);
+        for (var rowIndex = first; rowIndex < last; rowIndex++) {
+            var rowData = rows[rowIndex];
+            var visibleRow = rowIndex - first;
+            if (rowData.image) {
+                var icon = this.createSystemSprite(rowData.image);
+            } else {
+                var icon = new Sprite(ImageManager.loadSystem("EquipSlotPanel-96"));
+                var frame = rowData.imageFrame;
+                var col = frame % 3;
+                var row = Math.floor(frame / 3);
+                icon.setFrame(col * 32, row * 32, 32, 32);
+            }
+            icon.x = startX;
+            icon.y = this.uiStartY() + visibleRow * this.uiSpacing() + 1;
+            this.addChild(icon);
+            this._actionSprites.push(icon);
+            rowData.actions.forEach(function(actionData, actionIndex) {
+                var sprite = this.createIconSprite(actionData.iconIndex);
+                sprite.x = startX + (actionIndex + 1) * this.uiSpacing() + 2;
+                sprite.y = this.uiStartY() + visibleRow * this.uiSpacing();
+                sprite._uiData = {
+                    region: "actions",
+                    row: rowIndex, // <-- REAL row
+                    column: actionIndex,
+                    action: actionData
+                };
+                // Queue marker
+                sprite._queueMarker = new Sprite(ImageManager.loadSystem("check-mark-32"));
+                sprite._queueMarker.anchor.x = 1;
+                sprite._queueMarker.anchor.y = 1;
+                sprite._queueMarker.x = Window_Base._iconWidth + 3;
+                sprite._queueMarker.y = Window_Base._iconHeight + 4;
+                sprite._queueMarker.scale.x = 1.2;
+                sprite._queueMarker.scale.y = 1.2;
+                sprite._queueMarker.visible = false;
+                sprite.addChild(sprite._queueMarker);
+                this.addChild(sprite);
+                this._actionSprites.push(sprite);
+            }, this);
+        }
+    };
+
+    //--------------------------------------------------------------------------
+    // Mouse Click
+    //--------------------------------------------------------------------------
+
+    Window_ActorCommand.prototype.updateMouseClick = function() {
+        //console.log("Update Mouse Click", TouchInput.isTriggered());
+        if (!TouchInput.isTriggered()) return;
+        var x = TouchInput.x - this.x;
+        var y = TouchInput.y - this.y;
+        var sprite = this.hitTestActionSprite(x, y);
+        if (!sprite || !this.isActionSelectable(sprite)) {
+            console.log("CLICK: no selectable sprite");
+            return;
+        }
+        // Equipment slot selection
+        if (sprite._uiData.region === "equipmentSlots") {
+            var slotId = sprite._uiData.slotId;
+            BattleManager.ITB_UI.setSelectedEquipmentSlot(slotId);
+            if (BattleManager.ITB_UI._actionMode !== "items") {
+                this.showActionsCommand("items");
+            } else {
+                this._scrollRow = 0;
+                this._selection = {
+                    region: "actions",
+                    row: 0,
+                    column: 0
+                };
+                this.requestITBRefresh();
+            }
+            return;
+        }
+        // Special handling during connector target preselection.
+        if (BattleManager._connectorTargetMode) {
+            // Commands can be used without confirming a target.
+            if (sprite._uiData.region === "commands") {
+                var command = sprite._uiData.command;
+                // These commands are not relevant during target preselection.
+                if (!command || command.id === "undo" || command.id === "finish") {
+                    return;
+                }
+                this.updateMouseSelection(sprite);
+                this.onCommandSelected(command);
+                return;
+            }
+            if (sprite._uiData.region !== "actions") return;
+            // An unavailable action may still be inspected when Preview is on,
+            // but it must not trigger target confirmation.
+            //if (BattleManager.ITB_UI.isActionUnavailable(sprite._uiData)) {
+            //    this.updateMouseSelection(sprite);
+            //    return;
+            //}
+            var scene = SceneManager._scene;
+            var targetWindow = scene.connectorTargetWindow();
+            if (!targetWindow) return;
+            var target = targetWindow === scene._actorWindow
+                ? targetWindow.actor()
+                : targetWindow.enemy();
+            if (!target) return;
+            // Store only the coordinates needed to restore the preview.
+            // This is separate from the normal selection and confirmation flow.
+            /* this._pendingActionPreview = {
+                region: sprite._uiData.region,
+                row: sprite._uiData.row,
+                column: sprite._uiData.column
+            }; */
+            // Confirm the currently highlighted target using the existing handler.
+            if (targetWindow === scene._actorWindow) {
+                scene.onActorOk();
+            } else {
+                scene.onEnemyOk();
+            }
+            this._pendingCommand = null;
+            return;
+        }
+        // Commands: single-click selection
+        if (sprite._uiData.region === "commands") {
+            this.updateMouseSelection(sprite);
+            this.onCommandSelected(sprite._uiData.command);
+            return;
+        }
+        // Actions: first click highlights/previews, second click confirms
+        var hovered = this.currentSelectionSprite();
+        if (sprite !== hovered) {
+            this.updateMouseSelection(sprite);
+            return;
+        }
+        this.onActionSelected(sprite._uiData.action);
     };
 
 })();
