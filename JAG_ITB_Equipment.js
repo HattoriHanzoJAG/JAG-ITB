@@ -4,8 +4,8 @@
 /*:
  * @plugindesc Equipment mechanics for JAG-ITB.
  *
- * Implements equipment adapters, main/secondary equipment slots,
- * equipment-dependent skills and equipment requirements.
+ * Implements main/secondary equipment slots, equipment-dependent
+ * skills and equipment requirements.
  *
  * Requires:
  * - HIME Equip Slots Core
@@ -13,11 +13,6 @@
  * This plugin does not modify the equipment interface.
  *
  * @author JG
- * 
- * @param Hand Item Weapon ID
- * @type number
- * @min 1
- * @default 1
  *
  * @help
  * ============================================================================
@@ -34,22 +29,8 @@
  * has actually learned that skill.
  * 
  * ============================================================================
- * EQUIPMENT ADAPTER
- * ============================================================================
- *
- * The configured Hand Item weapon is a placeholder.
- * The actual item represented by the placeholder is stored separately for
- * each actor and equipment slot.
- *
- * The adapter must have the appropriate HIME equip type notetags.
- * 
- * ============================================================================
  * NOTETAGS
  * ============================================================================
- *
- * Weapons and armors:
- *
- *   <Equip Initiative: x>
  *
  * Skills:
  *
@@ -63,8 +44,8 @@
 
     "use strict";
 
-    var parameters = PluginManager.parameters("JAG_ITB_Equipment");
-    var HAND_ITEM_WEAPON_ID = Number(parameters["Hand Item Weapon ID"] || 1);
+    //var parameters = PluginManager.parameters("JAG_ITB_Equipment");
+    //var HAND_ITEM_WEAPON_ID = Number(parameters["Hand Item Weapon ID"] || 1);
     var ITB_EquipmentSlotLayout = [
         { slotId: 7, col: 0, row: 0 }, // Belt
         { slotId: 5, col: 1, row: 0 }, // Head
@@ -83,7 +64,7 @@
     // Helpers
     //==========================================================================
 
-    function handItemAdapter() {
+    /* function handItemAdapter() {
         return $dataWeapons[HAND_ITEM_WEAPON_ID];
     }
 
@@ -110,17 +91,12 @@
                 return $dataArmors[data.id];
         }
         return null;
-    }
+    } */
 
     function equipmentSlotType(actor, slotId) {
         if (!actor || !actor.equipSlotList) return 0;
         var slot = actor.equipSlotList()[slotId];
         return slot ? slot.etypeId() : 0;
-    }
-
-    function equipmentSlotName(etypeId) {
-        if (!$dataSystem || !$dataSystem.equipTypes) return null;
-        return $dataSystem.equipTypes[etypeId] || null;
     }
 
     function equipmentTypeId(value) {
@@ -146,23 +122,17 @@
         var actions = [];
         var selectedSlotId = this._selectedEquipmentSlotId;
         var slot = actor.equipSlotList()[selectedSlotId];
-        var adapter = handItemAdapter();
         $gameParty.allItems().forEach(function(item) {
-            var data = itemDatabaseData(item);
-            if (!data || isHandItemAdapter(item)) return;
-            // Filter by the selected equipment slot.
-            if (slot) {
-                if (data.kind === "item") {
-                    // Items are represented by the Hand Item adapter.
-                    if (!adapter || !slot.canEquip(adapter)) return;
-                    if (!actor.canEquip(adapter)) return;
-                } else {
-                    // Weapons and armors are equipped directly.
-                    if (!slot.canEquip(item)) return;
-                    if (!actor.canEquip(item)) return;
-                }
+            var isItem = DataManager.isItem(item);
+            var isWeapon = DataManager.isWeapon(item);
+            var isArmor = DataManager.isArmor(item);
+            if (!isItem && !isWeapon && !isArmor) return;
+            // Weapons and armors must be compatible with the selected slot.
+            // Database Items are used directly and are not equipment.
+            if (!isItem && slot) {
+                if (!slot.canEquip(item)) return;
+                if (!actor.canEquip(item)) return;
             }
-            var isItem = data.kind === "item";
             actions.push({
                 id: item.id,
                 type: "item",
@@ -175,18 +145,16 @@
                     : false
             });
         });
-        //console.log("Adapter weapon type:", adapter.wtypeId);
-        //console.log("Actor permits adapter weapon type:",
-        //    actor.isEquipWtypeOk(adapter.wtypeId));
-        //console.log("Actor can equip adapter:", actor.canEquip(adapter));
         var selectedSlot = ITB_EquipmentSlotLayout.find(function(entry) {
             return entry.slotId === selectedSlotId;
         });
         var frame = selectedSlot ? selectedSlot.row * 3 + selectedSlot.col : 6;
+        var equippedItem = actor.itbEquipmentInSlot(selectedSlotId);
         return [{
             discipline: "equipment",
             image: null,
             imageFrame: frame,
+            equippedItemIconIndex: equippedItem ? equippedItem.iconIndex : 0,
             actions: actions
         }];
     };
@@ -211,8 +179,8 @@
     DataManager.isDatabaseLoaded = function() {
         if (!Equipment_DM_isDatabaseLoaded.call(this)) return false;
         if (!this._itbEquipmentNotetagsLoaded) {
-            this.processEquipInitiativeNotetags($dataWeapons);
-            this.processEquipInitiativeNotetags($dataArmors);
+            //this.processEquipInitiativeNotetags($dataWeapons);
+            //this.processEquipInitiativeNotetags($dataArmors);
             this.processRequiredEquipmentNotetags($dataSkills);
             this._itbEquipmentNotetagsLoaded = true;
         }
@@ -287,7 +255,7 @@
     var Equipment_GA_initMembers = Game_Actor.prototype.initMembers;
     Game_Actor.prototype.initMembers = function() {
         Equipment_GA_initMembers.call(this);
-        this._itbEquipmentItems = {};
+        //this._itbEquipmentItems = {};
         this._itbMainEquipmentSlots = {};
     };
     
@@ -356,10 +324,18 @@
     };
 
     //--------------------------------------------------------------------------
+    // Equipment access
+    //--------------------------------------------------------------------------
+
+    Game_Actor.prototype.itbEquipmentInSlot = function(slotId) {
+        return this.equips()[slotId] || null;
+    };
+
+    //--------------------------------------------------------------------------
     // Equipment Adapter
     //--------------------------------------------------------------------------
     
-    Game_Actor.prototype.itbIsHandItemAdapter = function(item) {
+    /* Game_Actor.prototype.itbIsHandItemAdapter = function(item) {
         return isHandItemAdapter(item);
     };
 
@@ -395,13 +371,13 @@
         if (!data) return false;
         this._itbEquipmentItems[slotId] = data;
         return true;
-    };
+    }; */
 
     //-------------------------------------------------------------------------
     // Equip a represented item
     //-------------------------------------------------------------------------
 
-    Game_Actor.prototype.itbEquipItem = function(slotId, item) {
+    /* Game_Actor.prototype.itbEquipItem = function(slotId, item) {
         if (!item) return false;
         var adapter = handItemAdapter();
         if (!adapter) {
@@ -443,13 +419,13 @@
             console.log("ITB EQUIP ITEM", this.name(), slotId, item.name);
         }
         return true;
-    };
+    }; */
 
     //-------------------------------------------------------------------------
     // Unequip a represented item
     //-------------------------------------------------------------------------
 
-    Game_Actor.prototype.itbUnequipItem = function(slotId) {
+    /* Game_Actor.prototype.itbUnequipItem = function(slotId) {
         var current = this.equips()[slotId];
         if (!isHandItemAdapter(current)) return this.changeEquip(slotId, null);
         var representedItem = this.itbItemInEquipmentSlot(slotId);
@@ -465,13 +441,13 @@
         if (this.equips()[slotId] === current) return false;
         // changeEquip's wrapper returns the represented item to inventory.
         return true;
-    };
+    }; */
 
     //-------------------------------------------------------------------------
     // Intercept removal of an adapter through HIME changeEquip
     //-------------------------------------------------------------------------
 
-    var Equipment_GA_changeEquip = Game_Actor.prototype.changeEquip;
+    /* var Equipment_GA_changeEquip = Game_Actor.prototype.changeEquip;
     Game_Actor.prototype.changeEquip = function(slotId, item) {
         var oldItem = this.equips()[slotId];
         Equipment_GA_changeEquip.call(this, slotId, item);
@@ -491,7 +467,7 @@
                 );
             }
         }
-    };
+    }; */
 
     //-------------------------------------------------------------------------
     // Equipment Initiative
@@ -513,7 +489,7 @@
     // Equipment-granted skills
     //--------------------------------------------------------------------------
     
-    /* Game_Actor.prototype.itbEquipmentGrantedSkillIds = function() {
+    Game_Actor.prototype.itbEquipmentGrantedSkillIds = function() {
         var equips = this.equips();
         var traitCode = Game_BattlerBase.TRAIT_SKILL_ADD;
         var skillIds = [];
@@ -528,48 +504,21 @@
             });
         });
         return skillIds;
-    }; */
+    };
 
     Game_Actor.prototype.itbEquipmentSkillIds = function() {
         var learned = this._skills || [];
-        var granted = [];
-        var equips = this.equips();
-        for (var i = 0; i < equips.length; i++) {
-            var item = equips[i];
-            if (!item || !item.traits) continue;
-            for (var j = 0; j < item.traits.length; j++) {
-                var trait = item.traits[j];
-                if (
-                    trait.code === Game_BattlerBase.TRAIT_SKILL_ADD &&
-                    learned.indexOf(trait.dataId) >= 0 &&
-                    granted.indexOf(trait.dataId) < 0
-                ) {
-                    granted.push(trait.dataId);
-                }
-            }
-        }
-        return granted;
+        var granted = this.itbEquipmentGrantedSkillIds();
+        return granted.filter(function(skillId) {
+            return learned.indexOf(skillId) >= 0;
+        });
     };
 
     var Equipment_GA_skills = Game_Actor.prototype.skills;
     Game_Actor.prototype.skills = function() {
         var skills = Equipment_GA_skills.call(this);
         var learned = this._skills || [];
-        var equipmentGranted = [];
-        var equips = this.equips();
-        for (var i = 0; i < equips.length; i++) {
-            var item = equips[i];
-            if (!item || !item.traits) continue;
-            for (var j = 0; j < item.traits.length; j++) {
-                var trait = item.traits[j];
-                if (
-                    trait.code === Game_BattlerBase.TRAIT_SKILL_ADD &&
-                    equipmentGranted.indexOf(trait.dataId) < 0
-                ) {
-                    equipmentGranted.push(trait.dataId);
-                }
-            }
-        }
+        var equipmentGranted = this.itbEquipmentGrantedSkillIds();
         // Filter equipment-granted skills to learned skills only
         return skills.filter(function(skill) {
             if (!skill) return false;
@@ -608,11 +557,12 @@
      */
 
     Game_Actor.prototype.itbEquippedItems = function() {
-        var result = [];
+        return this.equips().slice();
+        /* var result = [];
         for (var i = 0; i < this.equips().length; i++) {
             result.push(this.itbEquipmentInSlot(i));
         }
-        return result;
+        return result; */
     };
 
     //--------------------------------------------------------------------------
@@ -744,21 +694,6 @@
         this._itbEquipmentSlotSprites = [];
         var actor = this._actor || BattleManager.actor();
         if (!actor) return;
-        /* console.log("Equipment UI actor:", actor.name());
-        actor.equipSlotList().forEach(function(slot, index) {
-            console.log(
-                "Equipment slot",
-                index,
-                "etypeId:", slot.etypeId(),
-                "equipped:", actor.equips()[index],
-                "resolved:", actor.itbEquipmentInSlot(index)
-            );
-        });
-        console.log("Raw actor equips:", actor._equips);
-        console.log("Actor database starting equips:",
-            $dataActors[actor.actorId()].equips);
-        console.log("HIME equipped objects:", actor.equips());
-        */
         var startX = this.equipmentSlotPanelStartX();
         var startY = this.uiStartY() - 1;
         // Equipment panel background
@@ -788,50 +723,15 @@
             this.addChild(icon);
             this._itbEquipmentSlotSprites.push(icon);
         }, this);
-        /* var slots = actor.equipSlotList();
-        if (!slots) return;
-        var startX = this.equipmentSlotPanelStartX();
-        var spacing = this.uiSpacing();
-        ITB_EquipmentSlotLayout.forEach(function(entry, index) {
-            var slotId = entry.slotId;
-            var col = index % 3;
-            var row = Math.floor(index / 3);
-            // Create the slot background.
-            var bitmap = new Bitmap(32, 32);
-            bitmap.fillRect(0, 0, 32, 32, "rgba(255,255,255,0.45)");
-            bitmap.fillRect(1, 1, 30, 30, "rgba(0,0,0,0.65)");
-            var tile = new Sprite(bitmap);
-            tile.x = startX + col * spacing;
-            tile.y = this.uiStartY() + row * spacing;
-            // Resolve the actual item, including Hand Item adapters.
-            var item = null;
-            if (slotId < slots.length) item = actor.itbEquipmentInSlot(slotId);
-            if (item) {
-                // Display the represented equipment's icon.
-                var icon = this.createIconSprite(item.iconIndex);
-                icon.x = 0;
-                icon.y = 0;
-                tile.addChild(icon);
-            } else {
-                // Empty slots display their body-part label.
-                bitmap.fontSize = 9;
-                bitmap.textColor = "#ffffff";
-                bitmap.outlineColor = "#000000";
-                bitmap.outlineWidth = 2;
-                bitmap.drawText(entry.label, 0, 0, 32, 32, "center");
-            }
-            this.addChild(tile);
-            this._itbEquipmentSlotSprites.push(tile);
-        }, this); */
     };
 
     //----------------------------------------------------------------------
     // Refresh equipment display with the action panel
     //----------------------------------------------------------------------
 
-    var ITB_Equipment_WAC_refreshITBActionPanel = Window_ActorCommand.prototype.refreshITBActionPanel;
+    var Equipment_WAC_refreshITBActionPanel = Window_ActorCommand.prototype.refreshITBActionPanel;
     Window_ActorCommand.prototype.refreshITBActionPanel = function() {
-        ITB_Equipment_WAC_refreshITBActionPanel.call(this);
+        Equipment_WAC_refreshITBActionPanel.call(this);
         if (BattleManager.ITB_UI._actionMode === "items") {
             this.clearITBEquipmentSlots();
             return;
@@ -876,6 +776,18 @@
             icon.y = this.uiStartY() + visibleRow * this.uiSpacing() + 1;
             this.addChild(icon);
             this._actionSprites.push(icon);
+            if (rowData.discipline === "equipment") {
+                icon._uiData = {region: "equipmentSlots"};
+            }
+            // Show the currently equipped item in the selected slot.
+            var index = rowData.equippedItemIconIndex;
+            if (BattleManager.ITB_UI._actionMode === "items" && index > 0) {
+                var equippedIcon = this.createIconSprite(index);
+                equippedIcon.x = icon.x;
+                equippedIcon.y = icon.y;
+                this.addChild(equippedIcon);
+                this._itbEquippedItemIcon = equippedIcon;
+            }
             rowData.actions.forEach(function(actionData, actionIndex) {
                 var sprite = this.createIconSprite(actionData.iconIndex);
                 sprite.x = startX + (actionIndex + 1) * this.uiSpacing() + 2;
@@ -903,6 +815,50 @@
     };
 
     //--------------------------------------------------------------------------
+    // Blink update
+    //--------------------------------------------------------------------------
+
+    Window_ActorCommand.prototype.updateEquippedItemBlink = function() {
+        var sprite = this._itbEquippedItemIcon;
+        if (!sprite || BattleManager.ITB_UI._actionMode !== "items") return;
+        var frame = Graphics.frameCount % 60;
+        var opacity = 255;
+        if (frame < 30) {
+            opacity = 255;
+        } else if (frame < 36) {
+            // Fade out.
+            var progress = (frame - 24) / 8;
+            opacity = Math.round(255 * (1 - progress));
+        } else if (frame < 54) {
+            opacity = 0;
+        } else {
+            // Fade in.
+            var progress = (frame - 40) / 8;
+            opacity = Math.round(255 * progress);
+        }
+        sprite.opacity = opacity;
+        //var opacity = Graphics.frameCount % 48 < 32 ? 255 : 0;
+        //if (sprite.opacity !== opacity) sprite.opacity = opacity;
+    };
+
+    var Equipment_WAC_updateITBActionPanel = Window_ActorCommand.prototype.updateITBActionPanel;
+    Window_ActorCommand.prototype.updateITBActionPanel = function() {
+        Equipment_WAC_updateITBActionPanel.call(this);
+        this.updateEquippedItemBlink();
+    };
+
+    var Equipment_WAC_clearITBActionSprites = Window_ActorCommand.prototype.clearITBActionSprites;
+    Window_ActorCommand.prototype.clearITBActionSprites = function() {
+        if (this._itbEquippedItemIcon) {
+            if (this._itbEquippedItemIcon.parent) {
+                this._itbEquippedItemIcon.parent.removeChild(this._itbEquippedItemIcon);
+            }
+            this._itbEquippedItemIcon = null;
+        }
+        Equipment_WAC_clearITBActionSprites.call(this);
+    };
+
+    //--------------------------------------------------------------------------
     // Mouse Click
     //--------------------------------------------------------------------------
 
@@ -923,13 +879,7 @@
             if (BattleManager.ITB_UI._actionMode !== "items") {
                 this.showActionsCommand("items");
             } else {
-                this._scrollRow = 0;
-                this._selection = {
-                    region: "actions",
-                    row: 0,
-                    column: 0
-                };
-                this.requestITBRefresh();
+                this.showActionsCommand("skills");
             }
             return;
         }
