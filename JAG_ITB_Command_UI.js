@@ -107,7 +107,9 @@
         var result = {};
         //console.log("Get Skill Rows");
         actor.skills().forEach(skill => {
-            var discipline = ($dataSystem.skillTypes[skill.stypeId] || "Combat").toLowerCase();
+            // Exclude skills without a skill type.
+            if (!skill.stypeId || !$dataSystem.skillTypes[skill.stypeId]) return;
+            var discipline = ($dataSystem.skillTypes[skill.stypeId]).toLowerCase();
             if (!result[discipline]) {result[discipline] = []};
             result[discipline].push({
                 id: skill.id,
@@ -615,9 +617,9 @@
             actor,
             target || this._targetBrowseTarget
         );
-        //console.log("State:", state);
         if (!state) return;
         this._connectorValidationState = JsonEx.makeDeepCopy(state);
+        //console.log("State:", state);
         var actions = this._actionMode === "items" ? $gameParty.items() : actor.skills();
         for (var i = 0; i < actions.length; i++) {
             var item = actions[i];
@@ -2113,6 +2115,7 @@
             scrollRow: this._scrollRow
         });
         this.setActionMode(mode);
+        this._scrollRow = 0;
         this.clearITBActionSprites();
         this.requestITBRefresh();
         this._selection = {
@@ -5384,7 +5387,7 @@
         * If different failure types are mixed, use the
         * completely generic message.
         */
-        if (!failure && failures.length > 1) {
+        if (!failure && failures.length !== 1) {
             var states = {};
             failures.forEach(function(failure) {
                 states[failure.state] = true;

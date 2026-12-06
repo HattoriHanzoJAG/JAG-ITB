@@ -122,6 +122,25 @@
         var actions = [];
         var selectedSlotId = this._selectedEquipmentSlotId;
         var slot = actor.equipSlotList()[selectedSlotId];
+        var equippedItem = actor.itbEquipmentInSlot(selectedSlotId);
+        // Unequip action
+        var unequipSkillId = $dataSkills.findIndex(function(skill) {
+            return skill && skill.name === "Unequip";
+        });
+        var unequipSkill = unequipSkillId >= 0 ? $dataSkills[unequipSkillId] : null;
+        if (unequipSkill) {
+            actions.push({
+                id: unequipSkill.id,
+                type: "skill",
+                name: "Unequip",
+                iconIndex: unequipSkill.iconIndex,
+                discipline: "equipment",
+                enabled: !!equippedItem && actor.canUse(unequipSkill),
+                selectable: !!equippedItem &&
+                    BattleManager.ITB_UI.isActionUsable(actor, unequipSkill)
+            });
+        }
+        // Inventory items
         $gameParty.allItems().forEach(function(item) {
             var isItem = DataManager.isItem(item);
             var isWeapon = DataManager.isWeapon(item);
@@ -149,7 +168,6 @@
             return entry.slotId === selectedSlotId;
         });
         var frame = selectedSlot ? selectedSlot.row * 3 + selectedSlot.col : 6;
-        var equippedItem = actor.itbEquipmentInSlot(selectedSlotId);
         return [{
             discipline: "equipment",
             image: null,
@@ -165,6 +183,47 @@
 
     BattleManager.ITB_UI.setSelectedEquipmentSlot = function(slotId) {
         this._selectedEquipmentSlotId = slotId;
+    };
+
+    //--------------------------------------------------------------------------
+    // Read-oriented cache of connector conditions
+    //--------------------------------------------------------------------------
+
+    var Equipment_BMITB_UI_refreshConnectorValidation = BattleManager.ITB_UI.refreshConnectorValidation;
+    BattleManager.ITB_UI.refreshConnectorValidation = function(actor, target) {
+        Equipment_BMITB_UI_refreshConnectorValidation.call(this, actor, target);
+        if (!actor) return;
+        // Exception: validate Unequip as a skill in the item menu.
+        if (this._actionMode === "items") {
+            var unequipSkill = $dataSkills.find(function(skill) {
+                return skill && skill.name === "Unequip";
+            });
+            if (unequipSkill) {
+                var unequipAction = new Game_Action(actor);
+                unequipAction.setSkill(unequipSkill.id);
+                var state = BattleManager.connectorValidationState(
+                    actor,
+                    target || this._targetBrowseTarget
+                );
+                this._connectorValidation["unequip:" + unequipSkill.id] =
+                    unequipAction.connectorValidation(state, actor);
+            }
+        }
+    };
+
+    //--------------------------------------------------------------------------
+    // Connector validation helpers
+    //--------------------------------------------------------------------------
+
+    BattleManager.ITB_UI.getConnectorValidation = function(item) {
+        if (!item) return null;
+        // Unequip has a separate cache entry in the item menu.
+        if (this._actionMode === "items") {
+            if($dataSkills[item.id] === item && item.name === "Unequip") {
+                return this._connectorValidation["unequip:" + item.id] || null;
+            }
+        }
+        return this._connectorValidation[item.id] || null;
     };
 
     //==========================================================================
@@ -533,16 +592,20 @@
     // Required equipment
     //-------------------------------------------------------------------------
 
-    Game_Actor.prototype.itbHasRequiredEquipment = function(skill) {
+    Game_Actor.prototype.itbHasRequiredEquipment = function(skill, equipmentState) {
         if (!skill || !skill.requiredEquipmentTypeId) return true;
         var requiredType = skill.requiredEquipmentTypeId;
-        var slots = this.equipSlotList();
+        var state = equipmentState || this.itbEquipmentState();
+        return state.some(function(slot) {
+            return slot.etypeId === requiredType && !!slot.item;
+        });
+        /* var slots = this.equipSlotList();
         for (var i = 0; i < slots.length; i++) {
             if (equipmentSlotType(this, i) !== requiredType) continue;
             var item = this.equips()[i];
             if (item) return true;
         }
-        return false;
+        return false; */
     };
 
     //-------------------------------------------------------------------------
@@ -621,21 +684,97 @@
     };
 
     //--------------------------------------------------------------------------
-    // Equipment State
+    // Equipment state
     //--------------------------------------------------------------------------
     
     Game_Actor.prototype.itbEquipmentState = function() {
         return this.itbEquipmentSlots().map(function(slot) {
-            var item = slot.item;
             return {
                 slotId: slot.slotId,
                 etypeId: slot.etypeId,
-                item: item,
+                item: slot.item || null,
                 itemId: item ? item.id : 0,
                 isWeapon: item ? DataManager.isWeapon(item) : false,
                 isArmor: item ? DataManager.isArmor(item) : false
             };
         });
+    };
+
+    Game_Actor.prototype.itbEquipmentStateOnExecution = function(queueIndex) {
+        var state = this.itbEquipmentState();
+        var queue = this._actionQueue || [];
+        for (var i = 0; i < queueIndex && i < queue.length; i++) {
+            var change = queue[i].equipmentChange;
+            if (!change) continue;
+            var slot = state.find(function(entry) {
+                return entry.slotId === change.slotId;
+            });
+            if (slot) {
+                slot.item = change.item || null;
+                slot.itemId = change.item ? change.item.id : 0;
+                slot.isWeapon = change.item ? DataManager.isWeapon(change.item) : false;
+                slot.isArmor = change.item ? DataManager.isArmor(change.item) : false;
+            }
+        }
+        return state;
+    };
+
+    //--------------------------------------------------------------------------
+    // Unequip queue data
+    //--------------------------------------------------------------------------
+    
+    var Equipment_GA_createQueueData = Game_Action.prototype.createQueueData;
+    Game_Action.prototype.createQueueData = function() {
+        var data = Equipment_GA_createQueueData.call(this);
+        if (!data) return data;
+        // Identify the Unequip database skill.
+        var unequipSkillId = $dataSkills.findIndex(function(skill) {
+            return skill && skill.name === "Unequip";
+        });
+        if (unequipSkillId < 0 || this.item() !== $dataSkills[unequipSkillId]) {
+            return data;
+        }
+        // Store the selected equipment slot with this queue entry.
+        var slotId = BattleManager.ITB_UI._selectedEquipmentSlotId;
+        var actor = this.subject();
+        if (slotId !== undefined && slotId !== null) {
+            if (actor.itbEquipmentInSlot(slotId)) data.unequipSlotId = slotId;
+        }
+        return data;
+    };
+
+    //--------------------------------------------------------------------------
+    // Execute Unequip action
+    //--------------------------------------------------------------------------
+    
+    var Equipment_GA_apply = Game_Action.prototype.apply;
+    Game_Action.prototype.apply = function(target) {
+        Equipment_GA_apply.call(this, target);
+        if (!this._unequipSlotId && this._unequipSlotId !== 0) return;
+        var unequipSkillId = $dataSkills.findIndex(function(skill) {
+            return skill && skill.name === "Unequip";
+        });
+        if (unequipSkillId < 0 || this.item() !== $dataSkills[unequipSkillId]) {
+            return;
+        }
+        var actor = this.subject();
+        if (target !== actor) return;
+        var slotId = this._unequipSlotId;
+        // Remove the equipment and return it to the party inventory.
+        if (actor.itbEquipmentInSlot(slotId)) actor.changeEquip(slotId, null);
+    };
+
+    //==========================================================================
+    // Game_Battler
+    //==========================================================================
+
+    var Equipment_GB_createActionFromQueueData = Game_Battler.prototype.createActionFromQueueData;
+    Game_Battler.prototype.createActionFromQueueData = function(data) {
+        var action = Equipment_GB_createActionFromQueueData.call(this, data);
+        if (data && data.unequipSlotId !== undefined) {
+            action._unequipSlotId = data.unequipSlotId;
+        }
+        return action;
     };
 
     //==========================================================================
@@ -704,6 +843,8 @@
         this.addChild(panel);
         this._itbEquipmentSlotSprites.push(panel);
         // Equipped item icons
+        this._itbEquipmentSlotItemIcons = {};
+        this._itbHoveredEquipmentSlotId = null;
         ITB_EquipmentSlotLayout.forEach(function(entry) {
             var hitbox = new Sprite(new Bitmap(32, 32));
             hitbox.x = startX + entry.col * 32;
@@ -720,9 +861,27 @@
             var icon = this.createIconSprite(item.iconIndex);
             icon.x = hitbox.x + 1;
             icon.y = hitbox.y + 1;
+            icon.visible = false;
             this.addChild(icon);
             this._itbEquipmentSlotSprites.push(icon);
+            this._itbEquipmentSlotItemIcons[entry.slotId] = icon;
         }, this);
+    };
+
+    //----------------------------------------------------------------------
+    // Restore equipment slot hitboxes after scrolling
+    //----------------------------------------------------------------------
+
+    var Equipment_WAC_scrollITBActionRows = Window_ActorCommand.prototype.scrollITBActionRows;
+    Window_ActorCommand.prototype.scrollITBActionRows = function(direction) {
+        var previousScrollRow = this._scrollRow;
+        Equipment_WAC_scrollITBActionRows.call(this, direction);
+        if (
+            this._scrollRow !== previousScrollRow &&
+            BattleManager.ITB_UI._actionMode !== "items"
+        ) {
+            this.refreshITBEquipmentSlots();
+        }
     };
 
     //----------------------------------------------------------------------
@@ -749,6 +908,57 @@
             this.removeChild(sprite);
         }, this);
         this._itbEquipmentSlotSprites = [];
+    };
+
+    //----------------------------------------------------------------------
+    // Equipment slot mouse hover
+    //----------------------------------------------------------------------
+
+    Window_ActorCommand.prototype.updateEquipmentSlotHover = function() {
+        var icons = this._itbEquipmentSlotItemIcons;
+        if (!icons) return;
+        var hoveredSlotId = null;
+        if (this.visible && BattleManager.ITB_UI._actionMode !== "items") {
+            var mouseX = TouchInput.x - this.x;
+            var mouseY = TouchInput.y - this.y;
+            var startX = this.equipmentSlotPanelStartX();
+            var startY = this.uiStartY() - 1;
+            //var sprite = this.hitTestActionSprite(x, y);
+            for (var i = 0; i < ITB_EquipmentSlotLayout.length; i++) {
+                var entry = ITB_EquipmentSlotLayout[i];
+                var x = startX + entry.col * 32;
+                var y = startY + entry.row * 32;
+                if (
+                    mouseX >= x &&
+                    mouseX < x + 32 &&
+                    mouseY >= y &&
+                    mouseY < y + 32
+                ) {
+                    hoveredSlotId = entry.slotId;
+                    break;
+                }
+            }
+        }
+        Object.keys(icons).forEach(function(slotId) {
+            icons[slotId].visible = Number(slotId) === hoveredSlotId;
+        });
+    };
+
+    var Equipment_WAC_update = Window_ActorCommand.prototype.update;
+    Window_ActorCommand.prototype.update = function() {
+        Equipment_WAC_update.call(this);
+        this.updateEquipmentSlotHover();
+    };
+
+    var Equipment_WAC_clearITBActionSprites = Window_ActorCommand.prototype.clearITBActionSprites;
+    Window_ActorCommand.prototype.clearITBActionSprites = function() {
+        if (this._itbEquippedItemIcon) {
+            if (this._itbEquippedItemIcon.parent) {
+                this._itbEquippedItemIcon.parent.removeChild(this._itbEquippedItemIcon);
+            }
+            this._itbEquippedItemIcon = null;
+        }
+        Equipment_WAC_clearITBActionSprites.call(this);
     };
 
     //--------------------------------------------------------------------------
@@ -818,7 +1028,7 @@
     // Blink update
     //--------------------------------------------------------------------------
 
-    Window_ActorCommand.prototype.updateEquippedItemBlink = function() {
+    /* Window_ActorCommand.prototype.updateEquippedItemBlink = function() {
         var sprite = this._itbEquippedItemIcon;
         if (!sprite || BattleManager.ITB_UI._actionMode !== "items") return;
         var frame = Graphics.frameCount % 60;
@@ -839,24 +1049,13 @@
         sprite.opacity = opacity;
         //var opacity = Graphics.frameCount % 48 < 32 ? 255 : 0;
         //if (sprite.opacity !== opacity) sprite.opacity = opacity;
-    };
+    }; */
 
-    var Equipment_WAC_updateITBActionPanel = Window_ActorCommand.prototype.updateITBActionPanel;
-    Window_ActorCommand.prototype.updateITBActionPanel = function() {
-        Equipment_WAC_updateITBActionPanel.call(this);
-        this.updateEquippedItemBlink();
-    };
-
-    var Equipment_WAC_clearITBActionSprites = Window_ActorCommand.prototype.clearITBActionSprites;
-    Window_ActorCommand.prototype.clearITBActionSprites = function() {
-        if (this._itbEquippedItemIcon) {
-            if (this._itbEquippedItemIcon.parent) {
-                this._itbEquippedItemIcon.parent.removeChild(this._itbEquippedItemIcon);
-            }
-            this._itbEquippedItemIcon = null;
-        }
-        Equipment_WAC_clearITBActionSprites.call(this);
-    };
+    //var Equipment_WAC_updateITBActionPanel = Window_ActorCommand.prototype.updateITBActionPanel;
+    //Window_ActorCommand.prototype.updateITBActionPanel = function() {
+    //    Equipment_WAC_updateITBActionPanel.call(this);
+    //    this.updateEquippedItemBlink();
+    //};
 
     //--------------------------------------------------------------------------
     // Mouse Click
@@ -868,6 +1067,15 @@
         var x = TouchInput.x - this.x;
         var y = TouchInput.y - this.y;
         var sprite = this.hitTestActionSprite(x, y);
+        // console.log("EQUIPMENT SLOT CLICK", {
+        //     active: this.active,
+        //     actionMode: BattleManager.ITB_UI._actionMode,
+        //     targetMode: BattleManager._connectorTargetMode,
+        //     target: BattleManager.actor()._connectorPreviewTarget
+        //         ? BattleManager.actor()._connectorPreviewTarget.name()
+        //         : null,
+        //     sprite: sprite ? sprite._uiData : null
+        // });
         if (!sprite || !this.isActionSelectable(sprite)) {
             console.log("CLICK: no selectable sprite");
             return;
