@@ -789,6 +789,22 @@
     };
 
     //==========================================================================
+    // TouchInput
+    //==========================================================================
+
+    //--------------------------------------------------------------------------
+    // Track mouse movement for item-menu hover
+    //--------------------------------------------------------------------------
+
+    var Equipment_TI_onMouseMove = TouchInput._onMouseMove;
+    TouchInput._onMouseMove = function(event) {
+        Equipment_TI_onMouseMove.call(this, event);
+        if (!this._mousePressed && BattleManager.ITB_UI._actionMode === "items") {
+            this._onMove(event.pageX, event.pageY);
+        }
+    };
+
+    //==========================================================================
     // Window_ActorCommand
     //==========================================================================
 
@@ -843,8 +859,8 @@
         this.addChild(panel);
         this._itbEquipmentSlotSprites.push(panel);
         // Equipped item icons
-        this._itbEquipmentSlotItemIcons = {};
-        this._itbHoveredEquipmentSlotId = null;
+        //this._itbEquipmentSlotItemIcons = {};
+        //this._itbHoveredEquipmentSlotId = null;
         ITB_EquipmentSlotLayout.forEach(function(entry) {
             var hitbox = new Sprite(new Bitmap(32, 32));
             hitbox.x = startX + entry.col * 32;
@@ -861,10 +877,10 @@
             var icon = this.createIconSprite(item.iconIndex);
             icon.x = hitbox.x + 1;
             icon.y = hitbox.y + 1;
-            icon.visible = false;
+            //icon.visible = false;
             this.addChild(icon);
             this._itbEquipmentSlotSprites.push(icon);
-            this._itbEquipmentSlotItemIcons[entry.slotId] = icon;
+            //this._itbEquipmentSlotItemIcons[entry.slotId] = icon;
         }, this);
     };
 
@@ -914,13 +930,13 @@
     // Equipment slot mouse hover
     //----------------------------------------------------------------------
 
-    Window_ActorCommand.prototype.updateEquipmentSlotHover = function() {
+    /* Window_ActorCommand.prototype.updateEquipmentSlotHover = function() {
         var icons = this._itbEquipmentSlotItemIcons;
         if (!icons) return;
         var hoveredSlotId = null;
+        var mouseX = TouchInput.x - this.x;
+        var mouseY = TouchInput.y - this.y;
         if (this.visible && BattleManager.ITB_UI._actionMode !== "items") {
-            var mouseX = TouchInput.x - this.x;
-            var mouseY = TouchInput.y - this.y;
             var startX = this.equipmentSlotPanelStartX();
             var startY = this.uiStartY() - 1;
             //var sprite = this.hitTestActionSprite(x, y);
@@ -942,12 +958,66 @@
         Object.keys(icons).forEach(function(slotId) {
             icons[slotId].visible = Number(slotId) === hoveredSlotId;
         });
-    };
+        // Log only when the pointer moves.
+        // if (
+        //     mouseX !== this._itbLastMouseX ||
+        //     mouseY !== this._itbLastMouseY
+        // ) {
+        //     this._itbLastMouseX = mouseX;
+        //     this._itbLastMouseY = mouseY;
+        //     console.log("Equipment hover diagnostic:", {
+        //         windowVisible: this.visible,
+        //         actionMode: BattleManager.ITB_UI._actionMode,
+        //         windowPosition: [this.x, this.y],
+        //         pointer: [TouchInput.x, TouchInput.y],
+        //         localPointer: [mouseX, mouseY],
+        //         panelStart: [
+        //             this.equipmentSlotPanelStartX(),
+        //             this.uiStartY() - 1
+        //         ],
+        //         hoveredSlotId: hoveredSlotId,
+        //         availableIcons: Object.keys(icons),
+        //         iconStates: Object.keys(icons).map(function(slotId) {
+        //             return {
+        //                 slotId: slotId,
+        //                 visible: icons[slotId].visible,
+        //                 hasParent: !!icons[slotId].parent
+        //             };
+        //         })
+        //     });
+        // }
+        // if (!this._itbMouseMoveDebugInstalled) {
+        //     this._itbMouseMoveDebugInstalled = true;
+        //     document.addEventListener("mousemove", function(event) {
+        //         console.log("Mouse movement:", {
+        //             browser: [event.pageX, event.pageY],
+        //             rpgMaker: [TouchInput.x, TouchInput.y]
+        //         });
+        //     });
+        // }
+    }; */
 
     var Equipment_WAC_update = Window_ActorCommand.prototype.update;
     Window_ActorCommand.prototype.update = function() {
         Equipment_WAC_update.call(this);
-        this.updateEquipmentSlotHover();
+        this.updateEquipmentItemHover();
+    };
+
+    Window_ActorCommand.prototype.updateEquipmentItemHover = function() {
+        var equippedIcon = this._itbEquippedItemIcon;
+        if (!equippedIcon) return;
+        var hovered = false;
+        if (this.visible && BattleManager.ITB_UI._actionMode === "items") {
+            var x = TouchInput.x - this.x;
+            var y = TouchInput.y - this.y;
+            var sprite = this.hitTestActionSprite(x, y);
+            hovered = !!(
+                sprite &&
+                sprite._uiData &&
+                sprite._uiData.region === "equipmentSlots"
+            );
+        }
+        equippedIcon.visible = hovered;
     };
 
     var Equipment_WAC_clearITBActionSprites = Window_ActorCommand.prototype.clearITBActionSprites;
@@ -989,12 +1059,13 @@
             if (rowData.discipline === "equipment") {
                 icon._uiData = {region: "equipmentSlots"};
             }
-            // Show the currently equipped item in the selected slot.
+            // Show the equipped item only while hovering over its equipment slot.
             var index = rowData.equippedItemIconIndex;
             if (BattleManager.ITB_UI._actionMode === "items" && index > 0) {
                 var equippedIcon = this.createIconSprite(index);
                 equippedIcon.x = icon.x;
                 equippedIcon.y = icon.y;
+                equippedIcon.visible = false;
                 this.addChild(equippedIcon);
                 this._itbEquippedItemIcon = equippedIcon;
             }
