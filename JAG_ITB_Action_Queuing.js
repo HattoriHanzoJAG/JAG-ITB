@@ -328,15 +328,17 @@
         for (var i = 1; i < visibleIcons; i++) {
             var data = queue[i];
             if (!data) continue;
-            var iconIndex = 0;
-            if (data.isAttack) {
-                iconIndex = $dataSkills[this._battler.attackSkillId()].iconIndex;
-            } else if (data.isGuard) {
-                iconIndex = $dataSkills[this._battler.guardSkillId()].iconIndex;
-            } else if (data.isItem && $dataItems[data.id]) {
-                iconIndex = $dataItems[data.id].iconIndex;
-            } else if ($dataSkills[data.id]) {
-                iconIndex = $dataSkills[data.id].iconIndex;
+            var iconIndex = data.iconIndex || 0;
+            if (!iconIndex) {
+                if (data.isAttack) {
+                    iconIndex = $dataSkills[this._battler.attackSkillId()].iconIndex;
+                } else if (data.isGuard) {
+                    iconIndex = $dataSkills[this._battler.guardSkillId()].iconIndex;
+                } else if (data.isItem && $dataItems[data.id]) {
+                    iconIndex = $dataItems[data.id].iconIndex;
+                } else if ($dataSkills[data.id]) {
+                    iconIndex = $dataSkills[data.id].iconIndex;
+                }
             }
             if (!iconIndex) continue;
             var y = this.actionY(i) + this.iconHeight();
