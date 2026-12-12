@@ -135,7 +135,7 @@
         return actor.canEquip(item);
     }
 
-    function itbWithEquipmentActionDefinition(action, callback) {
+    /* function itbWithEquipmentActionDefinition(action, callback) {
         if (!action || !action._itbEquipmentItem) return callback();
         var hadOwnItem = Object.prototype.hasOwnProperty.call(action, "item");
         var originalItem = action.item;
@@ -151,28 +151,42 @@
                 delete action.item;
             }
         }
-    }
+    } */
 
-    function itbEquipmentEventId(item) {
+    /* function itbEquipmentEventId(item) {
         if (DataManager.isWeapon(item)) return 1000000 + item.id;
         if (DataManager.isArmor(item)) return 2000000 + item.id;
         return 0;
-    }
+    } */
 
-    function itbSetEquipCarrier(action, item) {
+    function itbSetEquipCarrier(action, item, slotId) {
         var equipSkill = itbEquipSkill();
         if (!equipSkill || !item) return false;
-        // Preserve the Equip skill's scope and other carrier properties.
-        // Give this action its own copy so initiative is action-specific.
-        var carrier = Object.assign({}, equipSkill);
-        // Equipment-specific initiative and self-state.
-        carrier.initiative = item.initiative || 0;
-        carrier.selfState = item.selfState ? Object.assign({}, item.selfState) : null;
-        // Give the timeline event a unique equipment identity.
-        carrier.id = itbEquipmentEventId(item);
-        action._itbEquipmentCarrierItem = carrier;
+        // Equip provides the action structure.
+        // Equipment overrides the corresponding action properties.
+        var actionDefinition = Object.assign({}, equipSkill, item);
+        // Retain the identity and destination of the equipment operation.
+        actionDefinition._itbEquipmentActionDefinition = true;
+        // actionDefinition.equipmentAction = "equip";
+        // actionDefinition.equipmentItemType = itbEquipmentItemType(item);
+        // actionDefinition.equipmentItemId = item.id;
+        // actionDefinition.equipmentSlotId = slotId;
+        action._itbEquipmentCarrierItem = actionDefinition;
         action._itbEquipmentItem = item;
+        action._itbEquipmentSlotId = slotId;
         return true;
+    }
+
+    function itbEquipmentActionDefinition(type, id, slotId) {
+        var equipSkill = itbEquipSkill();
+        var item = itbEquipmentActionItem(type, id);
+        if (!equipSkill || !item) return null;
+        var actionDefinition = Object.assign({}, equipSkill, item);
+        actionDefinition.equipmentAction = "equip";
+        actionDefinition.equipmentItemType = type;
+        actionDefinition.equipmentItemId = id;
+        actionDefinition.equipmentSlotId = slotId;
+        return actionDefinition;
     }
 
     //==========================================================================
@@ -186,7 +200,6 @@
     BattleManager.ITB_UI.getItemRows = function(actor) {
         var actions = [];
         var selectedSlotId = this._selectedEquipmentSlotId;
-        var slot = actor.equipSlotList()[selectedSlotId];
         var equippedItem = actor.itbEquipmentInSlot(selectedSlotId);
         // Unequip action
         var unequipSkillId = $dataSkills.findIndex(function(skill) {
@@ -224,7 +237,9 @@
                 enabled: isItem
                     ? actor.canUse(item)
                     : !!itbEquipSkill() && actor.canUse(itbEquipSkill()),
-                selectable: BattleManager.ITB_UI.isActionUsable(actor, item)
+                selectable: BattleManager.ITB_UI.isActionUsable(actor, item),
+                consumable: item.consumable,
+                quantity: $gameParty.numItems(item)
             };
             if (equipmentType) {
                 actionData.equipmentAction = "equip";
@@ -300,6 +315,15 @@
 
     BattleManager.ITB_UI.databaseAction = function(actionData) {
         if (!actionData) return null;
+        if (actionData.equipmentAction === "equip") {
+            return itbEquipmentActionDefinition(
+                actionData.equipmentItemType || actionData.type,
+                actionData.equipmentItemId || actionData.id,
+                actionData.equipmentSlotId !== undefined
+                    ? actionData.equipmentSlotId
+                    : actionData.slotId
+            );
+        }
         if (actionData.type === "skill") return $dataSkills[actionData.id];
         if (actionData.type === "item") return $dataItems[actionData.id];
         if (actionData.type === "weapon") return $dataWeapons[actionData.id];
@@ -314,9 +338,12 @@
     BattleManager.ITB_UI.actionObject = function(actionData) {
         if (!actionData) return null;
         if (actionData.equipmentAction === "equip") {
-            return itbEquipmentActionItem(
+            return itbEquipmentActionDefinition(
                 actionData.equipmentItemType || actionData.type,
-                actionData.equipmentItemId || actionData.id
+                actionData.equipmentItemId || actionData.id,
+                actionData.equipmentSlotId !== undefined
+                    ? actionData.equipmentSlotId
+                    : actionData.slotId
             );
         }
         var actionId = actionData.id;
@@ -339,23 +366,35 @@
 
     var Equipment_ITB_isActionUsable = BattleManager.ITB_UI.isActionUsable;
     BattleManager.ITB_UI.isActionUsable = function(actor, item) {
-        if (DataManager.isWeapon(item) || DataManager.isArmor(item)) {
+        if (item && item.equipmentAction === "equip") {
+            var equipmentItem = itbEquipmentActionItem(
+                item.equipmentItemType,
+                item.equipmentItemId
+            );
             var equipSkill = itbEquipSkill();
-            var canEquip = itbEquipmentSlotCanEquip(actor, this._selectedEquipmentSlotId, item)
-            return !!(actor && equipSkill && actor.canUse(equipSkill) && canEquip);
+            return !!(
+                actor &&
+                equipSkill &&
+                equipmentItem &&
+                actor.canUse(equipSkill) &&
+                itbEquipmentSlotCanEquip(
+                    actor,
+                    item.equipmentSlotId,
+                    equipmentItem
+                )
+            );
         }
         return Equipment_ITB_isActionUsable.call(this, actor, item);
     };
 
     var Equipment_ITB_isActionScopeCompatible = BattleManager.ITB_UI.isActionScopeCompatible;
     BattleManager.ITB_UI.isActionScopeCompatible = function(actor, item, target) {
-        if (DataManager.isWeapon(item) || DataManager.isArmor(item)) {
-            var equipSkill = itbEquipSkill();
-            if (!actor || !equipSkill) return false;
-            var action = new Game_Action(actor);
-            action.setSkill(equipSkill.id);
-            // Equip uses the carrier skill's User scope.
-            return action.isForUser() && target === actor;
+        if (item && item.equipmentAction === "equip") {
+            return !!(
+                actor &&
+                target === actor &&
+                item.scope === itbEquipSkill().scope
+            );
         }
         return Equipment_ITB_isActionScopeCompatible.call(this, actor, item, target);
     };
@@ -394,9 +433,9 @@
 
     var Equipment_ITB_getConnectorValidation = BattleManager.ITB_UI.getConnectorValidation;
     BattleManager.ITB_UI.getConnectorValidation = function(item) {
-        if (DataManager.isWeapon(item) || DataManager.isArmor(item)) {
-            var type = itbEquipmentItemType(item);
-            return this._connectorValidation[type + ":" + item.id] || null;
+        if (item && item.equipmentAction === "equip") {
+            var key = item.equipmentItemType + ":" + item.equipmentItemId;
+            return this._connectorValidation[key] || null;
         }
         return Equipment_ITB_getConnectorValidation.call(this, item);
     };
@@ -461,7 +500,7 @@
     // Equip action notetag parsin
     //-------------------------------------------------------------------------
 
-    DataManager.processEquipmentActionNotetags(group) {
+    DataManager.processEquipmentActionNotetags = function(group) {
         var initiativeRegex = /<Initiative:\s*(\d+)>/i;
         var selfStateRegex = /<SelfState:\s*(\d+)(?:\s*,\s*(-?\d+))?\s*>/i;
         for (var n = 1; n < group.length; n++) {
@@ -507,6 +546,16 @@
             {id: "weapon", slotTypes: [1, 2]},
             {id: "arm", slotTypes: [7, 8]}
         ];
+    };
+
+    //--------------------------------------------------------------------------
+    // Extend skill classification
+    //--------------------------------------------------------------------------
+
+    var Equipment_DM_isSkill = DataManager.isSkill;
+    DataManager.isSkill = function(item) {
+        return Equipment_DM_isSkill.call(this, item) ||
+            !!(item && item._itbEquipmentActionDefinition);
     };
 
     //==========================================================================
@@ -895,10 +944,11 @@
     
     Game_Actor.prototype.itbEquipmentState = function() {
         return this.itbEquipmentSlots().map(function(slot) {
+            var item = slot.item || null;
             return {
                 slotId: slot.slotId,
                 etypeId: slot.etypeId,
-                item: slot.item || null,
+                item: item,
                 itemId: item ? item.id : 0,
                 isWeapon: item ? DataManager.isWeapon(item) : false,
                 isArmor: item ? DataManager.isArmor(item) : false
@@ -942,40 +992,44 @@
     };
 
     //--------------------------------------------------------------------------
-    // Unequip queue data
+    // Equipment action queue data
     //--------------------------------------------------------------------------
     
     var Equipment_GA_createQueueData = Game_Action.prototype.createQueueData;
     Game_Action.prototype.createQueueData = function() {
         var data = Equipment_GA_createQueueData.call(this);
         if (!data) return data;
-        // Identify the Unequip database skill.
-        var unequipSkillId = $dataSkills.findIndex(function(skill) {
+        var item = this.item();
+        // Unequip action
+        var unequipSkill = $dataSkills.find(function(skill) {
             return skill && skill.name === "Unequip";
         });
-        // Unequip handling
-        if (unequipSkillId >= 0 || this.item() === $dataSkills[unequipSkillId]) {
-            var unequipSlotId = BattleManager.ITB_UI._selectedEquipmentSlotId;
+        if (unequipSkill && item === unequipSkill) {
+            var slotId = BattleManager.ITB_UI._selectedEquipmentSlotId;
             if (
-                unequipSlotId !== undefined &&
-                unequipSlotId !== null &&
-                this.subject().itbEquipmentInSlot(unequipSlotId)
+                slotId !== undefined &&
+                slotId !== null &&
+                this.subject().itbEquipmentInSlot(slotId)
             ) {
-                data.unequipSlotId = unequipSlotId;
+                data.unequipSlotId = slotId;
             }
             return data;
         }
-        // Equip handling
-        if (!this._itbEquipmentItem) return data;
-        var item = this._itbEquipmentItem;
-        // Preserve the actual carrier skill ID for reconstruction.
-        var equipSkill = itbEquipSkill();
-        if (!equipSkill) return null;
-        data.id = equipSkill.id;
-        data.equipmentAction = "equip";
-        data.equipmentItemType = DataManager.isWeapon(item) ? "weapon" : "armor";
-        data.equipmentItemId = item.id;
-        data.equipmentSlotId = this._itbEquipmentSlotId;
+        // Equip action
+        if (this._itbEquipmentItem) {
+            var equipmentItem = this._itbEquipmentItem;
+            var equipSkill = itbEquipSkill();
+            if (!equipSkill) return null;
+            data.id = equipSkill.id;
+            data.isItem = false;
+            data.isAttack = false;
+            data.isGuard = false;
+            data.equipmentAction = "equip";
+            data.equipmentItemType = itbEquipmentItemType(equipmentItem);
+            data.equipmentItemId = equipmentItem.id;
+            data.equipmentSlotId = this._itbEquipmentSlotId;
+            data.initiative = item.initiative || 0;
+        }
         return data;
     };
 
@@ -983,16 +1037,14 @@
     // Execute Equip / Unequip action
     //--------------------------------------------------------------------------
     
-    var Equipment_GA_apply = Game_Action.prototype.apply;
+    /* var Equipment_GA_apply = Game_Action.prototype.apply;
     Game_Action.prototype.apply = function(target) {
         Equipment_GA_apply.call(this, target);
-        if (!this._unequipSlotId && this._unequipSlotId !== 0 && !this._itbEquipmentItem) return;
-        var unequipSkillId = $dataSkills.findIndex(function(skill) {
-            return skill && skill.name === "Unequip";
-        });
+        var isUnequip = this._unequipSlotId !== undefined && this._unequipSlotId !== null;
+        if (!isUnequip && !this._itbEquipmentItem) return;
         var actor = this.subject();
         if (target !== actor) return;
-        if (unequipSkillId >= 0 && this.item() == $dataSkills[unequipSkillId]) {
+        if (isUnequip) {
             var slotId = this._unequipSlotId;
             // Remove the equipment and return it to the party inventory.
             if (actor.itbEquipmentInSlot(slotId)) actor.changeEquip(slotId, null);
@@ -1009,6 +1061,57 @@
             }
             actor.changeEquip(slotId, item);
         }
+    }; */
+
+    var Equipment_GA_apply = Game_Action.prototype.apply;
+    Game_Action.prototype.apply = function(target) {
+        Equipment_GA_apply.call(this, target);
+        if (this._unequipSlotId === undefined ||
+            this._unequipSlotId === null) {
+            return;
+        }
+        var actor = this.subject();
+        if (target !== actor) return;
+        var slotId = this._unequipSlotId;
+        if (actor.itbEquipmentInSlot(slotId)) actor.changeEquip(slotId, null);
+    };
+
+    // Execute Equip once when the action is processed.
+    var Equipment_GA_applyGlobal = Game_Action.prototype.applyGlobal;
+    Game_Action.prototype.applyGlobal = function() {
+        console.log("EQUIP DEBUG: applyGlobal entered");
+        console.log("EQUIP DEBUG: action", {
+            item: this.item() ? this.item().name : null,
+            equipmentItem: this._itbEquipmentItem
+                ? this._itbEquipmentItem.name
+                : null,
+            equipmentSlotId: this._itbEquipmentSlotId,
+            subject: this.subject() ? this.subject().name() : null
+        });
+        Equipment_GA_applyGlobal.call(this);
+        var item = this._itbEquipmentItem;
+        if (!item) console.log("EQUIP DEBUG: no equipment item");
+        if (!item) return;
+        var actor = this.subject();
+        var slotId = this._itbEquipmentSlotId;
+        if (!actor || !actor.isActor()) console.log("EQUIP DEBUG: subject is not an actor");
+        if (!actor || !actor.isActor()) return;
+        if (!itbEquipmentSlotCanEquip(actor, slotId, item)) {
+            console.warn(
+                "ITB Equipment: Equipment action is no longer valid.",
+                actor.name(),
+                item.name
+            );
+            return;
+        }
+        actor.changeEquip(slotId, item);
+        console.log("ITB EQUIP RESULT", {
+            actor: actor.name(),
+            item: item.name,
+            slotId: slotId,
+            equipped: actor.itbEquipmentInSlot(slotId) === item,
+            remainingInInventory: $gameParty.numItems(item)
+        });
     };
 
     //--------------------------------------------------------------------------
@@ -1023,64 +1126,13 @@
             return false;
         }
         this.setSkill(equipSkill.id);
-        this._itbEquipmentItem = item;
+        if (!itbSetEquipCarrier(this, item)) return false;
         this._itbEquipmentSlotId = slotId;
         return true;
     };
 
     Game_Action.prototype.itbActionDefinition = function() {
         return this._itbEquipmentItem || this.item();
-    };
-
-    //--------------------------------------------------------------------------
-    // Use Weapon/Armor connector data
-    //--------------------------------------------------------------------------
-    
-    var Equipment_GA_connectorValidation = Game_Action.prototype.connectorValidation;
-    Game_Action.prototype.connectorValidation = function(state, actor) {
-        return itbWithEquipmentActionDefinition(this, function() {
-            return Equipment_GA_connectorValidation.call(this, state, actor);
-        }.bind(this));
-    };
-
-    var Equipment_GA_connectorEffects = Game_Action.prototype.connectorEffects;
-    Game_Action.prototype.connectorEffects = function() {
-        return itbWithEquipmentActionDefinition(this, function() {
-            return Equipment_GA_connectorEffects.call(this);
-        }.bind(this));
-    };
-
-    var Equipment_GA_buildResultState = Game_Action.prototype.buildResultState;
-    Game_Action.prototype.buildResultState = function(sourceState) {
-        return itbWithEquipmentActionDefinition(this, function() {
-            return Equipment_GA_buildResultState.call(this, sourceState);
-        }.bind(this));
-    };
-
-    //--------------------------------------------------------------------------
-    // Store Weapon/Armor identity in queue data
-    //--------------------------------------------------------------------------
-
-    var Equipment_GA_createQueueData = Game_Action.prototype.createQueueData;
-    Game_Action.prototype.createQueueData = function() {
-        var data = Equipment_GA_createQueueData.call(this);
-        if (data && this._itbEquipmentItem) {
-            var item = this._itbEquipmentItem;
-            var type = itbEquipmentItemType(item);
-            data.id = item.id;
-            data.isItem = false;
-            data.isAttack = false;
-            data.isGuard = false;
-            data.equipmentAction = "equip";
-            data.equipmentItemType = type;
-            data.equipmentItemId = item.id;
-            data.equipmentSlotId = this._itbEquipmentSlotId;
-            data.carrierSkillId = itbEquipSkill().id;
-            // The queue's initiative cost belongs to the equipment action.
-            data.initiative = item.initiative || 0;
-            data.iconIndex = item.iconIndex;
-        }
-        return data;
     };
 
     //--------------------------------------------------------------------------
@@ -1099,21 +1151,27 @@
     var Equipment_GB_createActionFromQueueData = Game_Battler.prototype.createActionFromQueueData;
     Game_Battler.prototype.createActionFromQueueData = function(data) {
         var action = Equipment_GB_createActionFromQueueData.call(this, data);
+        if (!action || !data) return action;
         // Unequip handling
-        if (data && data.unequipSlotId !== undefined) {
+        if (data.unequipSlotId !== undefined) {
             action._unequipSlotId = data.unequipSlotId;
         }
         // Equip handling
-        if (data && data.equipmentAction === "equip") {
+        if (data.equipmentAction === "equip") {
             var item = itbEquipmentActionItem(
                 data.equipmentItemType,
                 data.equipmentItemId
             );
-            if (item) {
-                itbSetEquipCarrier(action, item);
-                action._itbEquipmentSlotId = data.equipmentSlotId;
-            }
+            if (item) itbSetEquipCarrier(action, item, data.equipmentSlotId);
         }
+        console.log("EQUIP RECONSTRUCTED", {
+            queueData: data,
+            actionItem: action.item() ? action.item().name : null,
+            equipmentItem: action._itbEquipmentItem
+                ? action._itbEquipmentItem.name
+                : null,
+            slotId: action._itbEquipmentSlotId
+        });
         return action;
     };
 
@@ -1419,6 +1477,10 @@
                     column: actionIndex,
                     action: actionData
                 };
+                if (actionData.consumable) {
+                    var quantitySprite = this.createItemQuantitySprite(actionData.quantity);
+                    sprite.addChild(quantitySprite);
+                }
                 // Queue marker
                 sprite._queueMarker = new Sprite(ImageManager.loadSystem("check-mark-32"));
                 sprite._queueMarker.anchor.x = 1;
@@ -1490,9 +1552,13 @@
             var item = itbEquipmentActionItem(data.type, data.id);
             var equipSkill = itbEquipSkill();
             if (!item || !equipSkill) return;
-            action.setSkill(equipSkill.id);
-            if (!itbSetEquipCarrier(action, item)) return;
-            action._itbEquipmentSlotId = BattleManager.ITB_UI._selectedEquipmentSlotId;
+            if (!action.setITBEquipmentAction(
+                item,
+                BattleManager.ITB_UI._selectedEquipmentSlotId
+            )) {
+                SoundManager.playBuzzer();
+                return;
+            }
             // var item = itbEquipmentActionItem(data.type, data.id);
             // if (!item || !action.setITBEquipmentAction(item, data.slotId)) {
             //     SoundManager.playBuzzer();

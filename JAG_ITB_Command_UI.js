@@ -147,6 +147,8 @@
                 discipline: discipline,
                 enabled: actor.canUse(item),
                 selectable: BattleManager.ITB_UI.isActionUsable(actor, item),
+                consumable: item.consumable,
+                quantity: $gameParty.numItems(item)
             });
         });
         return Object.keys(result).map(key => ({
@@ -1314,6 +1316,10 @@
                     column: actionIndex,
                     action: actionData
                 };
+                if (actionData.consumable) {
+                    var quantitySprite = this.createItemQuantitySprite(actionData.quantity);
+                    sprite.addChild(quantitySprite);
+                }
                 // Queue marker
                 sprite._queueMarker = new Sprite(ImageManager.loadSystem("check-mark-32"));
                 sprite._queueMarker.anchor.x = 1;
@@ -2287,16 +2293,34 @@
             scene.updatePreviewWindow(null, null);
         }
     };
-
-    //==========================================================================
+ 
+    //--------------------------------------------------------------------------
     // Hide action message window
-    //==========================================================================
+    //--------------------------------------------------------------------------
 
     Window_ActorCommand.prototype.hideITBActionWindow = function() {
         var scene = SceneManager._scene;
         if (scene && scene._itbActionWindow) {
             scene._itbActionWindow.hide();
         }
+    };
+
+    //--------------------------------------------------------------------------
+    // Display quantity below item icon
+    //--------------------------------------------------------------------------
+    
+    Window_ActorCommand.prototype.createItemQuantitySprite = function(quantity) {
+        var bitmap = new Bitmap(32, 16);
+        bitmap.fontFace = this.standardFontFace();
+        bitmap.fontSize = 16;
+        bitmap.textColor = this.textColor(3);
+        bitmap.outlineColor = "rgba(0, 0, 0, 0.8)";
+        bitmap.outlineWidth = 3;
+        bitmap.drawText(String(quantity), 0, 0, 32, 16, "center");
+        var sprite = new Sprite(bitmap);
+        sprite.x = 0;
+        sprite.y = 24;
+        return sprite;
     };
 
     //==========================================================================
@@ -3635,6 +3659,8 @@
         var lines = 1.25;
         // Database description
         if (this._item.description) lines += this.descriptionTextLines().length;
+        // Inventory quantity
+        if (this.hasInventoryQuantity()) lines += 1;
         // States inflicted by this action
         lines += this.statePreviewLines();
         //if (this._item && this._item.selfState) lines += 1;
@@ -3733,6 +3759,8 @@
             this.resetFontSettings();
         }
         y = (numLines + 1) * this.lineHeight();
+        this.drawInventoryQuantity(y);
+        if (this.hasInventoryQuantity()) y += this.lineHeight();
         this.drawStates(y);
         y += this.statePreviewLines() * this.lineHeight();
         this.drawConnectorEffects(y);
@@ -4935,6 +4963,25 @@
             bitmap.context.closePath();
             bitmap.context.fill();
         }
+    };
+
+    //--------------------------------------------------------------------------
+    // Display inventory quantity
+    //--------------------------------------------------------------------------
+
+    Window_Preview.prototype.hasInventoryQuantity = function() {
+        return !!(this._item && DataManager.isItem(this._item) && this._item.consumable);
+    };
+
+    Window_Preview.prototype.drawInventoryQuantity = function(y) {
+        if (!this.hasInventoryQuantity()) return;
+        var x = this.separatorX() + this.separatorMargin();
+        var w = this.contentsWidth() - x;
+        var quantity = $gameParty.numItems(this._item);
+        this.contents.fontSize = 18;
+        this.changeTextColor(this.textColor(3));
+        this.drawText("Quantity: " + quantity, x, y, w, "left");
+        this.resetFontSettings();
     };
 
     //==========================================================================

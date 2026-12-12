@@ -25,7 +25,7 @@ window.Window_CTBTimeline = Window_CTBTimeline;
 (function() {
 
     const TRACE_ITB = true;
-    const DEBUG_ITB = true;
+    const DEBUG_ITB = false;
     const DEBUG_Timeline = false;
 
     var JAG_DM_isDatabaseLoaded = DataManager.isDatabaseLoaded;
@@ -365,6 +365,17 @@ window.Window_CTBTimeline = Window_CTBTimeline;
         }
         this._subject = battler;
         var action = battler.currentAction();
+        if (DEBUG_ITB) {          
+            var item = action ? action.item() : null;
+            console.log("CTB ACTION VALIDATION", {
+                battler: battler.name(),
+                action: battler.currentAction(),
+                actionItem: item ? item.name : null,
+                isValid: action ? action.isValid() : false,
+                compositeIsDatabaseSkill: item ? DataManager.isSkill(item) : false,
+                compositeIsDatabaseItem: item ? DataManager.isItem(item) : false
+            });
+        }
         // INVALID SUBJECT
         if (action && action.isValid()) {
             this.startAction();
@@ -375,10 +386,6 @@ window.Window_CTBTimeline = Window_CTBTimeline;
             battler.clearActions();
             battler.setActionState('waiting');
             this.endAction();
-        }
-        if (DEBUG_ITB) {
-            console.log(battler.name());
-            console.log(battler.currentAction());
         }	
     };
 
@@ -909,7 +916,6 @@ window.Window_CTBTimeline = Window_CTBTimeline;
             if (redrawCallback) bitmap.addLoadListener(redrawCallback);
             return false;
         }
-        
         if (sw <= 0 || sh <= 0) return false;
         var dw = width;
         var dh = sh * dw / sw;
